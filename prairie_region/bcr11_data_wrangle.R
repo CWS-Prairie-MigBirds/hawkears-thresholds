@@ -1,5 +1,4 @@
-## Download all Grassland and Parkland projects for HawkEars analysis
-# Janine McManus
+## Download all Grassland and Parkland projects for HawkEars threshold analysis
 
 #1. Load libraries----
 
@@ -40,10 +39,14 @@ df_main <- rbindlist(wt_main, fill = TRUE)
 
 check <- df_main %>% filter(is.na(task_method))
 
+## remove lat longs to hide locations
+
+df_main[, c("latitude", "longitude")] <- NA
+
 
 df_ai <- rbindlist(wt_ai, fill = TRUE)
 
 list <- list(df_ai, df_main)
 
-saveRDS(list, "BCR11_data_HE.rds")
+saveRDS(list, "wt_BCR11_projects_main_ai.rds")
 
