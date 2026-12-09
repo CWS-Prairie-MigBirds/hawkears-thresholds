@@ -85,8 +85,10 @@ str(data, max.level = 1)
 is_ai <- map_lgl(data, ~ "confidence" %in% names(.x))
 
 stopifnot(sum(is_ai) == 1)
-ai   <- data[[which(is_ai)]]
-main <- data[[which(!is_ai)[1]]]
+# as_tibble(): combined projects come back as data.tables, whose print()
+# doesn't take n = 30
+ai   <- as_tibble(data[[which(is_ai)]])
+main <- as_tibble(data[[which(!is_ai)[1]]])
 
 # Quick look
 glimpse(main)
@@ -399,3 +401,16 @@ write_csv(counts_all,     out("tables", "manual_counts_pooled.csv"))
 write_csv(eval_spp,       out("tables", "manual_metrics_by_species.csv"))
 write_csv(spp_thresholds, out("tables", "species_thresholds.csv"))
 
+# ---- 8. Publish to the website ---------------------------------------------
+# Writes docs/data/prairie.json (species-level counts only) and registers it in
+# docs/data/datasets.json. Commit and push those two files to update the site.
+source(here::here("hawkears-validation-site", "R", "export_site_data.R"))
+export_site_json(
+  paired, main,
+  id          = "prairie",
+  label       = "Prairie (BCR 11)",
+  region      = "Prairie Potholes (BCR 11): grassland and parkland",
+  description = "CWS and Birds Canada grassland and parkland ARU recordings, transcribed in WildTrax and run through HawkEars on WildTrax.",
+  project_ids = c(3749, 3785, 3984, 3986, 2326, 1287, 2302, 829,
+                  1094, 1093, 638, 1149, 1137, 1966, 639, 3532),
+  time_of_day = "Morning")

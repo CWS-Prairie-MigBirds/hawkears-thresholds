@@ -457,6 +457,15 @@ cat("ID classes  main:", class(main$recording_id), class(main$task_id),
 cat("main rows:", nrow(main), "| units:", length(units), "| truth:", nrow(truth),
     "| ai after join:", nrow(ai), "| ai_max:", nrow(ai_max), "| paired:", nrow(paired), "\n")
 
-
-
-
+# ---- 8. Publish to the website ---------------------------------------------
+# Writes docs/data/boreal.json (species-level counts only) and registers it in
+# docs/data/datasets.json. Commit and push those two files to update the site.
+source(here::here("hawkears-validation-site", "R", "export_site_data.R"))
+export_site_json(
+  paired, main,
+  id          = "boreal",
+  label       = "Boreal",
+  region      = "Boreal Plains and Boreal Shield, Saskatchewan and Manitoba",
+  description = "CWS Prairie Region Boreal Bird Monitoring Program recordings, transcribed in WildTrax (1SPT) and run through HawkEars on WildTrax.",
+  project_ids = c(3456, 428),
+  time_of_day = "Morning (03:00-10:59)")
