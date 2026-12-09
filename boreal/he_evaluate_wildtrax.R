@@ -38,14 +38,21 @@ PROJECT_ID   <- 3456          # used only if the combined boreal file below does
 COMBINED_RDS <- "wt_boreal_projects_main_ai.rds"   # written by boreal_data_wrangle.R
 UNIT         <- "task_id"     # "task_id" or "recording_id"
 WT_RES       <- "task"        # matching wildrtrax resolution: "task" / "recording"
-THRESHOLDS   <- round(seq(0.01, 0.99, by = 0.01), 2)  # round(): 0.15000000000000002 would drop scores of exactly 0.15
+THRESHOLDS   <- round(seq(0.01, 0.99, by = 0.01), 2)  
 MIN_HUMAN_N  <- 10            # min # human-positive units to report a species
 TARGET_PREC  <- 0.90          # precision target for the alternate threshold
-FOCAL_SPP    <- NULL          # e.g. c("OVEN", "SWTH", "WTSP"); NULL = all
+FOCAL_SPP    <- NULL          
 
-# All outputs go in boreal/ inside the repo, on anyone's computer
-# (here() finds the folder with hawkears-validation.Rproj)
-OUT_DIR <- here::here("boreal")
+# here() finds the folder with hawkears-validation.Rproj, on anyone's computer
+here::here()   # should end in .../hawkears-validation
+
+# Input data (boreal_data_wrangle.R saves here; git-ignored)
+DATA_DIR <- here::here("boreal", "data")
+file.exists(file.path(DATA_DIR, COMBINED_RDS))   # should be TRUE
+
+# Outputs (tables, figures, paired data). A separate folder per run keeps
+# earlier results, e.g. the 3456-only run in boreal/tables and boreal/figures.
+OUT_DIR <- here::here("boreal", "combined_3456_428")
 out <- function(...) file.path(OUT_DIR, ...)
 
 for (d in c("data", "figures", "tables")) {
@@ -53,8 +60,6 @@ for (d in c("data", "figures", "tables")) {
 }
 stopifnot(dir.exists(out("figures")))
 
-# Palette: blue / red / gold, colourblind-checked (same as the website);
-# gold is low contrast on white, so metrics also get linetypes.
 pal3 <- c("#2a78d6", "#e34948", "#eda100")
 seq_blue <- c("#cde2fb", "#86b6ef", "#3987e5", "#1c5cab", "#0d366b")
 
@@ -69,10 +74,10 @@ theme_val <- theme_bw(base_size = 11) +
 # All boreal projects combined (run boreal_data_wrangle.R first), same
 # approach as prairie_region/bcr11_data_wrangle.R. Falls back to the
 # single-project download if the combined file isn't there yet.
-raw_path <- out("data", COMBINED_RDS)
+raw_path <- file.path(DATA_DIR, COMBINED_RDS)
 if (file.exists(raw_path)) {
   data <- readRDS(raw_path)
-} else if (!file.exists(raw_path <- out("data", paste0("wt_project_", PROJECT_ID, "_main_ai.rds")))) {
+} else if (!file.exists(raw_path <- file.path(DATA_DIR, paste0("wt_project_", PROJECT_ID, "_main_ai.rds")))) {
   data <- wt_download_report(project_id = PROJECT_ID,
                              sensor_id  = "ARU",
                              reports    = c("main", "ai"))
@@ -86,8 +91,10 @@ if (file.exists(raw_path)) {
 str(data, max.level = 1)
 is_ai <- map_lgl(data, ~ "confidence" %in% names(.x))
 stopifnot(sum(is_ai) == 1)
-ai   <- data[[which(is_ai)]]
-main <- data[[which(!is_ai)[1]]]
+# as_tibble(): combined projects come back as data.tables, whose print()
+# doesn't take n = 30
+ai   <- as_tibble(data[[which(is_ai)]])
+main <- as_tibble(data[[which(!is_ai)[1]]])
 
 # Keep only finished tasks (as in the prairie script): unfinished tasks would
 # count every species the listener hadn't reached yet as a classifier FP
@@ -186,15 +193,25 @@ saveRDS(paired, out("data", "paired_unit_species.rds"))
 
 # ---- 3. Official wildrtrax metrics -----------------------------------------
 
-eval_wt <- wt_evaluate_classifier(data,
-                                  resolution     = WT_RES,
-                                  remove_species = TRUE,
-                                  species        = FOCAL_SPP,
-                                  thresholds     = range(THRESHOLDS))
+# Only a cross-check: it works on a single API-downloaded project but not on
+# combined projects / web exports, so a failure is skipped (eval_wt = NULL).
+eval_wt <- tryCatch(
+  wt_evaluate_classifier(data,
+                         resolution     = WT_RES,
+                         remove_species = TRUE,
+                         species        = FOCAL_SPP,
+                         thresholds     = range(THRESHOLDS)),
+  error = function(e) {
+    message("wt_evaluate_classifier() skipped: ", conditionMessage(e))
+    NULL
+  })
 # columns: precision, recall, fscore, threshold, classifier
 
-thr_wt <- wt_classifier_threshold(eval_wt)   # highest threshold maximizing F
-thr_wt
+if (!is.null(eval_wt)) {
+  eval_wt <- filter(eval_wt, classifier %in% CLASSIFIERS)
+  thr_wt  <- wt_classifier_threshold(eval_wt)   # highest threshold maximizing F
+  print(thr_wt)
+}
 
 # ---- 4. Manual TP / FP / FN -------------------------------------------------
 
@@ -226,12 +243,14 @@ counts_all <- counts_spp |>
 
 # Cross-check: manual pooled vs wildrtrax. Small differences = >= vs > or
 # rounding; large differences = different counting rules (worth knowing!).
-xcheck <- counts_all |>
-  inner_join(eval_wt, by = c("classifier", "threshold"),
-             suffix = c("_manual", "_wt")) |>
-  mutate(d_prec = precision_manual - precision_wt,
-         d_rec  = recall_manual    - recall_wt)
-summary(select(xcheck, d_prec, d_rec))
+if (!is.null(eval_wt)) {
+  xcheck <- counts_all |>
+    inner_join(eval_wt, by = c("classifier", "threshold"),
+               suffix = c("_manual", "_wt")) |>
+    mutate(d_prec = precision_manual - precision_wt,
+           d_rec  = recall_manual    - recall_wt)
+  print(summary(select(xcheck, d_prec, d_rec)))
+}
 
 # If classifier labels don't match, inner_join is empty: align the labels.
 
@@ -280,12 +299,21 @@ metric_long <- function(df) {
                            c("Precision", "Recall", "F-score")))
 }
 
-# Fig 1. Precision, recall, F-score vs threshold (pooled, wildrtrax output)
-f1 <- eval_wt |>
+# Fig 1 and 2 use the manual counts: wildrtrax's recall leaves out human tags
+# the classifier never detected at any score, so it starts at 1.0.
+thr_pool <- counts_all |>
+  filter(!is.na(fscore)) |>
+  group_by(classifier) |>
+  filter(fscore == max(fscore)) |>
+  slice_max(threshold, n = 1, with_ties = FALSE) |>
+  ungroup()
+
+# Fig 1. Precision, recall, F-score vs threshold (pooled, manual counts)
+f1 <- counts_all |>
   metric_long() |>
   ggplot(aes(threshold, value, colour = metric, linetype = metric)) +
   geom_line(linewidth = 0.8) +
-  geom_vline(data = thr_wt, aes(xintercept = threshold),
+  geom_vline(data = thr_pool, aes(xintercept = threshold),
              colour = "grey40", linetype = "dotted") +
   facet_wrap(~ classifier) +
   scale_colour_manual(values = pal3, name = NULL) +
@@ -295,12 +323,12 @@ f1 <- eval_wt |>
   theme_val
 ggsave(out("figures", "fig1_prf_vs_threshold.png"), f1,
        width = 7, height = 4.5, dpi = 300)
+f1
 
 # Fig 2. Precision-recall curve, F-max threshold marked
-f2 <- ggplot(eval_wt, aes(recall, precision, colour = classifier)) +
+f2 <- ggplot(counts_all, aes(recall, precision, colour = classifier)) +
   geom_path(linewidth = 0.8) +
-  geom_point(data = semi_join(eval_wt, thr_wt, by = c("classifier", "threshold")),
-             size = 3) +
+  geom_point(data = thr_pool, size = 3) +
   scale_colour_manual(values = pal3, name = NULL) +
   coord_equal(xlim = c(0, 1), ylim = c(0, 1)) +
   labs(x = "Recall", y = "Precision") +
@@ -308,6 +336,7 @@ f2 <- ggplot(eval_wt, aes(recall, precision, colour = classifier)) +
 ggsave(out("figures", "fig2_pr_curve.png"), f2,
        width = 5, height = 5, dpi = 300)
 
+f2
 # Fig 3. TP / FP / FN counts vs threshold (pooled, manual)
 f3 <- counts_all |>
   pivot_longer(c(tp, fp, fn), names_to = "outcome", values_to = "n") |>
@@ -323,6 +352,7 @@ f3 <- counts_all |>
 ggsave(out("figures", "fig3_tp_fp_fn_vs_threshold.png"), f3,
        width = 7, height = 4.5, dpi = 300)
 
+f3
 # Fig 4. Species x threshold F-score heatmap
 spp_order <- thr_fmax |> arrange(fscore) |> pull(species_code) |> unique()
 f4 <- eval_spp |>
@@ -397,8 +427,36 @@ ggsave(out("figures", "fig7_species_prf_curves.png"), f7,
 
 # ---- 7. Export tables -------------------------------------------------------
 
-write_csv(eval_wt,        out("tables", "wt_eval_pooled.csv"))
+if (!is.null(eval_wt)) write_csv(eval_wt, out("tables", "wt_eval_pooled.csv"))
 write_csv(counts_all,     out("tables", "manual_counts_pooled.csv"))
 write_csv(eval_spp,       out("tables", "manual_metrics_by_species.csv"))
 write_csv(spp_thresholds, out("tables", "species_thresholds.csv"))
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ai0 <- as_tibble(data[[which(is_ai)]])
+cat("AI rows:", nrow(ai0), "\n");            print(count(ai0, project_id, version))
+ai1 <- filter(ai0, version %in% CLASSIFIERS, !is.na(confidence))
+cat("HawkEars rows with score:", nrow(ai1), "\n")
+print(count(ai1, is_species_allowed_in_project))
+cat("detection_time:\n");  print(summary(ai1$detection_time))
+cat("task_duration:\n");   print(summary(main$task_duration))
+cat("ID classes  main:", class(main$recording_id), class(main$task_id),
+    "| ai:", class(ai0$recording_id), "\n")
+cat("main rows:", nrow(main), "| units:", length(units), "| truth:", nrow(truth),
+    "| ai after join:", nrow(ai), "| ai_max:", nrow(ai_max), "| paired:", nrow(paired), "\n")
+
+
+
 
