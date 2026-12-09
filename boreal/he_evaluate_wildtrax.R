@@ -27,22 +27,25 @@
 
 library(wildrtrax)
 library(tidyverse)
+library(here)
 
 # Credentials: put these in ~/.Renviron (usethis::edit_r_environ()), not here
 #   WT_USERNAME=you@email.ca
 #   WT_PASSWORD=********
 wt_auth()
 
-PROJECT_ID   <- 3456          # <-- WildTrax project ID
+PROJECT_ID   <- 3456          # used only if the combined boreal file below doesn't exist
+COMBINED_RDS <- "wt_boreal_projects_main_ai.rds"   # written by boreal_data_wrangle.R
 UNIT         <- "task_id"     # "task_id" or "recording_id"
 WT_RES       <- "task"        # matching wildrtrax resolution: "task" / "recording"
-THRESHOLDS   <- seq(0.01, 0.99, by = 0.01)
+THRESHOLDS   <- round(seq(0.01, 0.99, by = 0.01), 2)  # round(): 0.15000000000000002 would drop scores of exactly 0.15
 MIN_HUMAN_N  <- 10            # min # human-positive units to report a species
 TARGET_PREC  <- 0.90          # precision target for the alternate threshold
 FOCAL_SPP    <- NULL          # e.g. c("OVEN", "SWTH", "WTSP"); NULL = all
 
-# All outputs go here
-OUT_DIR <- "C:/Users/megre/OneDrive/Desktop/Projects and Scripts/hawkears-validation/boreal"
+# All outputs go in boreal/ inside the repo, on anyone's computer
+# (here() finds the folder with hawkears-validation.Rproj)
+OUT_DIR <- here::here("boreal")
 out <- function(...) file.path(OUT_DIR, ...)
 
 for (d in c("data", "figures", "tables")) {
@@ -50,9 +53,9 @@ for (d in c("data", "figures", "tables")) {
 }
 stopifnot(dir.exists(out("figures")))
 
-# Palette: categorical slots 1-3 (CVD-validated all-pairs); slot 3 is low
-# contrast on white, so metrics also get linetypes.
-pal3 <- c("#2a78d6", "#eb6834", "#1baf7a")
+# Palette: blue / red / gold, colourblind-checked (same as the website);
+# gold is low contrast on white, so metrics also get linetypes.
+pal3 <- c("#2a78d6", "#e34948", "#eda100")
 seq_blue <- c("#cde2fb", "#86b6ef", "#3987e5", "#1c5cab", "#0d366b")
 
 theme_val <- theme_bw(base_size = 11) +
@@ -63,8 +66,13 @@ theme_val <- theme_bw(base_size = 11) +
 
 # ---- 1. Download ------------------------------------------------------------
 
-raw_path <- out("data", paste0("wt_project_", PROJECT_ID, "_main_ai.rds"))
-if (!file.exists(raw_path)) {
+# All boreal projects combined (run boreal_data_wrangle.R first), same
+# approach as prairie_region/bcr11_data_wrangle.R. Falls back to the
+# single-project download if the combined file isn't there yet.
+raw_path <- out("data", COMBINED_RDS)
+if (file.exists(raw_path)) {
+  data <- readRDS(raw_path)
+} else if (!file.exists(raw_path <- out("data", paste0("wt_project_", PROJECT_ID, "_main_ai.rds")))) {
   data <- wt_download_report(project_id = PROJECT_ID,
                              sensor_id  = "ARU",
                              reports    = c("main", "ai"))
@@ -80,6 +88,14 @@ is_ai <- map_lgl(data, ~ "confidence" %in% names(.x))
 stopifnot(sum(is_ai) == 1)
 ai   <- data[[which(is_ai)]]
 main <- data[[which(!is_ai)[1]]]
+
+# Keep only finished tasks (as in the prairie script): unfinished tasks would
+# count every species the listener hadn't reached yet as a classifier FP
+if ("task_is_complete" %in% names(main)) {
+  print(table(main$task_is_complete, useNA = "ifany"))
+  main <- main |>
+    filter(toupper(as.character(task_is_complete)) %in% c("TRUE", "T", "1"))
+}
 
 # Quick look
 glimpse(main)
@@ -113,7 +129,8 @@ ai |>
             max_score = max(confidence),
             n_spp = n_distinct(species_code))
 # Species allowed in the project (mirrors remove_species = TRUE)
-ai <- ai |> filter(is_species_allowed_in_project)
+# (works whether the column is logical or text "TRUE" after combining projects)
+ai <- ai |> filter(toupper(as.character(is_species_allowed_in_project)) %in% c("TRUE", "T", "1"))
 
 # Classifier-reportable species list
 ai_species <- unique(ai$species_code)

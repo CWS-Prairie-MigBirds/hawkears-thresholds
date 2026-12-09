@@ -27,6 +27,7 @@
 
 library(wildrtrax)
 library(tidyverse)
+library(here)
 
 # Credentials: put these in ~/.Renviron (usethis::edit_r_environ()), not here
 #   WT_USERNAME=you@email.ca
@@ -42,7 +43,9 @@ TARGET_PREC  <- 0.90          # precision target for the alternate threshold
 FOCAL_SPP    <- NULL          # e.g. c("OVEN", "SWTH", "WTSP"); NULL = all
 
 # All outputs go here
-OUT_DIR <- "C:/Users/McmanusJ/Documents/GitHub Projects/hawkears-validationp/rairie_region"
+# Was "C:/Users/McmanusJ/Documents/GitHub Projects/hawkears-validationp/rairie_region"
+# (typo: outputs went to a stray folder). here() finds the repo folder on anyone's computer.
+OUT_DIR <- here::here("prairie_region")
 out <- function(...) file.path(OUT_DIR, ...)
 
 for (d in c("data", "figures", "tables")) {

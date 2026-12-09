@@ -110,6 +110,10 @@ he_read_local <- function(path,
   out
 }
 
+# TRUE whether the column came through as logical or as text ("TRUE"/"t"),
+# which happens when several projects are combined with rbindlist()
+.is_true <- function(x) toupper(trimws(as.character(x))) %in% c("TRUE", "T", "1", "YES")
+
 .file_stem <- function(x, suffix = "_HawkEars") {
   x <- sub("\\.[^.]+$", "", basename(x))
   sub(paste0(suffix, "$"), "", x, ignore.case = TRUE)
@@ -440,6 +444,8 @@ he_threshold <- function(eval) {
 #' @param species   Optional subset of species codes.
 #' @param thresholds Start/end of the 0.01 threshold sequence.
 #' @param classifier Label for the local run (put the HawkEars version in it).
+#' @param suffix    Text after the recording name in the HawkEars file names,
+#'                  e.g. "_HawkEars" or "_scores" (CHURCH-278-4_20260616_100000_scores.txt).
 #' @param include_wildtrax_ai Also score the WildTrax AI report's classifiers
 #'                  with the same rules on the same tasks.
 #' @param wildtrax_classifiers Which AI-report `version` labels to include
@@ -459,6 +465,7 @@ he_evaluate_classifier <- function(data, hawkears,
                                    thresholds          = c(0.01, 0.99),
                                    classifier          = "HawkEars (local)",
                                    format              = "auto",
+                                   suffix              = "_HawkEars",
                                    include_wildtrax_ai = FALSE,
                                    wildtrax_classifiers = "Hawkears v1.0.8",
                                    common_recordings   = TRUE,
@@ -484,9 +491,9 @@ he_evaluate_classifier <- function(data, hawkears,
 
   # Local detections
   det <- if (is.data.frame(hawkears)) hawkears
-         else he_read_local(hawkears, format = format, classifier = classifier)
+         else he_read_local(hawkears, format = format, classifier = classifier, suffix = suffix)
   det <- .harmonise_species(det, main, species_map)
-  det <- he_match_recordings(det, main, file_lookup)
+  det <- he_match_recordings(det, main, file_lookup, suffix = suffix)
 
   if (is.null(classifier_species)) classifier_species <- unique(na.omit(det$species_code))
 
@@ -517,7 +524,7 @@ he_evaluate_classifier <- function(data, hawkears,
   if (remove_species && is.null(allowed_species)) {
     if (!is.null(ai) && "is_species_allowed_in_project" %in% names(ai)) {
       allowed_species <- union(
-        ai$species_code[ai$is_species_allowed_in_project %in% TRUE],
+        ai$species_code[.is_true(ai$is_species_allowed_in_project)],
         unique(na.omit(main$species_code)))
     } else {
       message("remove_species = TRUE but there's no AI report to take the project species ",
