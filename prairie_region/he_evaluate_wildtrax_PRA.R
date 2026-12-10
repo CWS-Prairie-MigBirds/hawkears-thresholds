@@ -34,7 +34,7 @@ library(here)
 #   WT_PASSWORD=********
 wt_auth()
 
-PROJECT_ID   <- 3456          # <-- WildTrax project ID
+#PROJECT_ID   <- 3456          # <-- WildTrax project ID
 UNIT         <- "task_id"     # "task_id" or "recording_id"
 WT_RES       <- "task"        # matching wildrtrax resolution: "task" / "recording"
 THRESHOLDS   <- seq(0.01, 0.99, by = 0.01)
@@ -85,6 +85,7 @@ str(data, max.level = 1)
 is_ai <- map_lgl(data, ~ "confidence" %in% names(.x))
 
 stopifnot(sum(is_ai) == 1)
+
 # as_tibble(): combined projects come back as data.tables, whose print()
 # doesn't take n = 30
 ai   <- as_tibble(data[[which(is_ai)]])
@@ -145,9 +146,11 @@ truth <- main |>
   mutate(human = TRUE)
 
 # Which human-tagged species can't be evaluated (not in classifier output)?
-main |>
+no_ai <- main |>
   filter(!species_code %in% ai_species) |>
   count(species_code, species_common_name, sort = TRUE)
+
+larb <- main |> filter(species_code == "LARB")
 
 # Classifier: max score per unit x species x classifier, units humans 
 
@@ -289,7 +292,7 @@ f1 <- eval_wt |>
   facet_wrap(~ classifier) +
   scale_colour_manual(values = pal3, name = NULL) +
   scale_linetype_manual(values = c("solid", "longdash", "dotdash"), name = NULL) +
-  coord_cartesian(xlim = c(0, 1), ylim = c(0, 1)) +
+  coord_cartesian(xlim = c(0.3, 1), ylim = c(0, 1)) +
   labs(x = "Score threshold", y = "Metric value") +
   theme_val
 ggsave(out("figures", "fig1_prf_vs_threshold.png"), f1,
@@ -301,7 +304,7 @@ f2 <- ggplot(eval_wt, aes(recall, precision, colour = classifier)) +
   geom_point(data = semi_join(eval_wt, thr_wt, by = c("classifier", "threshold")),
              size = 3) +
   scale_colour_manual(values = pal3, name = NULL) +
-  coord_equal(xlim = c(0, 1), ylim = c(0, 1)) +
+  coord_equal(xlim = c(0.3, 1), ylim = c(0, 1)) +
   labs(x = "Recall", y = "Precision") +
   theme_val
 ggsave(out("figures", "fig2_pr_curve.png"), f2,

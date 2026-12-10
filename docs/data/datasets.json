@@ -9,7 +9,6 @@
     "id": "prairie",
     "label": "Prairie (BCR 11)",
     "file": "data/prairie.json",
-    "status": "pending",
-    "note": "Grassland and parkland projects (16 WildTrax projects, morning recordings). Results pending re-run."
+    "status": "ready"
   }
 ]
